@@ -22,15 +22,26 @@ from openpyxl.worksheet.cell_range import CellRange
 
 APP_NAME = "上海企微日报小工具"
 EXCLUDED_STATES = {
-    "", "null", "qjxt-yrym-special-qywx", "qywx-yrym-imu-mg-qywx",
+    "", "null", "qjxt-yrym-special-qywx",
     "twork_location_state",
 }
+# The supplied hand-calculated workbook keeps the five fan rows and two bind
+# rows whose state is QYWX-YRYM-IMU-MG-qywx.  Keep that state online here so the
+# generated totals reconcile with the user's reference workbook.
 SPECIAL_RECIPIENTS = {"商圈": "商圈企微运营组", "集约": "私域运营组"}
 CATEGORY_SOURCES = {
     "新装类": "新装",
     "存量加约类": "存量加约类",
     "小合约类": "小合约",
     "服务类": "0+服务",
+}
+# The exported reception sheet contains two forms of the service category:
+# numeric 0 and the text 服务. Both are shown under the report's 0+服务 column.
+CATEGORY_ALIASES = {
+    "新装类": {"新装", "新装类"},
+    "存量加约类": {"存量加约类"},
+    "小合约类": {"小合约", "小合约类"},
+    "服务类": {"0", "0+服务", "服务", "服务类"},
 }
 
 
@@ -143,7 +154,13 @@ def add_report_day(sheet, date_label):
     for offset in range(3):
         copy_column_style(sheet, source_start + offset, insert_at + offset)
     sheet.merge_cells(start_row=1, start_column=insert_at, end_row=1, end_column=insert_at + 2)
-    sheet.cell(1, insert_at).value = date_label
+    # Existing report headers are numeric values (e.g. 8011/8012). Keep the
+    # filename as 0812, but write the worksheet header in the same numeric form.
+    if str(date_label).isdigit() and len(str(date_label)) == 4:
+        month, day = int(str(date_label)[:2]), int(str(date_label)[2:])
+        sheet.cell(1, insert_at).value = int(f"{month}0{day}")
+    else:
+        sheet.cell(1, insert_at).value = date_label
     for offset, label in enumerate(("日吸粉量", "日绑定量", "整体绑定率")):
         cell = sheet.cell(2, insert_at + offset)
         cell.value = label
@@ -189,13 +206,14 @@ def fill_declaration_sheet(sheet, fan_counts, fan_total, fan_online, bind_counts
         if row not in {18, 19}:  # rows 18-19 have no daily target in the supplied template.
             if "日目标达成率" in headers:
                 sheet.cell(row, headers["日目标达成率"]).value = f"=IFERROR({get_column_letter(fan_col)}{row}/B{row},0)"
-        if "日吸粉量环比" in headers:
+        # “其他” is intentionally displayed as '-' in the supplied report.
+        if row != 19 and "日吸粉量环比" in headers:
             sheet.cell(row, headers["日吸粉量环比"]).value = f"=IFERROR(({get_column_letter(fan_col)}{row}-{get_column_letter(prior_fan_col)}{row})/{get_column_letter(prior_fan_col)}{row},0)"
-        if "三季度日均吸粉量" in headers:
+        if row != 19 and "三季度日均吸粉量" in headers:
             sheet.cell(row, headers["三季度日均吸粉量"]).value = f"=AVERAGE({fan_refs.format(row=row)})"
-        if "三季度累计吸粉量" in headers:
+        if row != 19 and "三季度累计吸粉量" in headers:
             sheet.cell(row, headers["三季度累计吸粉量"]).value = f"=SUM({fan_refs.format(row=row)})"
-        if "季度目标\n达成率" in headers:
+        if row != 19 and "季度目标\n达成率" in headers:
             sheet.cell(row, headers["季度目标\n达成率"]).value = f"=IFERROR({get_column_letter(headers['三季度日均吸粉量'])}{row}/B{row},0)"
     return {"fan_col": fan_col, "bind_col": bind_col, "fan_total": fan_total, "bind_total": bind_total, "fan_online": fan_online, "bind_online": bind_online}
 
@@ -221,9 +239,12 @@ def recipient_key(record):
 
 
 def fill_reception_sheet(sheet, records):
-    rows = {value_text(sheet.cell(row, 2).value): row for row in range(4, 23) if value_text(sheet.cell(row, 2).value)}
+    # Rows 18 and 23 are the template's 小计/合计 rows. Their formulas must
+    # remain intact; only populate the ordinary region rows and attribute rows.
+    data_rows = list(range(4, 18)) + list(range(19, 23))
+    rows = {value_text(sheet.cell(row, 2).value): row for row in data_rows if value_text(sheet.cell(row, 2).value)}
     sent, ordered, self_sent, self_ordered = Counter(), Counter(), Counter(), Counter()
-    classifications = {source: Counter() for source in CATEGORY_SOURCES.values()}
+    classifications = {display: Counter() for display in CATEGORY_ALIASES}
     for record in records:
         key = recipient_key(record)
         sent[key] += 1
@@ -235,19 +256,22 @@ def fill_reception_sheet(sheet, records):
             self_sent[key] += 1
             if is_ordered:
                 self_ordered[key] += 1
-        for source in classifications:
-            if record["classification"] == source:
-                classifications[source][key] += 1
+        classification = value_text(record["classification"])
+        for display, aliases in CATEGORY_ALIASES.items():
+            if classification in aliases:
+                classifications[display][key] += 1
     for label, row in rows.items():
         source_label = SPECIAL_RECIPIENTS.get(label, label)
-        sheet.cell(row, 3).value = sent[source_label]
-        sheet.cell(row, 4).value = self_sent[source_label]
-        sheet.cell(row, 6).value = ordered[source_label]
-        sheet.cell(row, 7).value = self_ordered[source_label]
+        # Keep the report's convention: ordinary-region employee-work cells
+        # show zero, while zero order/special-row values stay blank.
+        sheet.cell(row, 3).value = sent[source_label] or None
+        sheet.cell(row, 4).value = self_sent[source_label] if row < 18 else (self_sent[source_label] or None)
+        sheet.cell(row, 6).value = ordered[source_label] or None
+        sheet.cell(row, 7).value = self_ordered[source_label] if row < 18 else (self_ordered[source_label] or None)
         for col in range(12, 16):
-            source = CATEGORY_SOURCES.get(value_text(sheet.cell(3, col).value))
-            if source:
-                sheet.cell(row, col).value = classifications[source][source_label]
+            display = value_text(sheet.cell(3, col).value)
+            if display in classifications:
+                sheet.cell(row, col).value = classifications[display][source_label] or None
     return {"sent_total": sum(sent.values()), "order_total": sum(ordered.values()), "self_sent_total": sum(self_sent.values()), "self_order_total": sum(self_ordered.values())}
 
 
@@ -264,9 +288,9 @@ def add_audit_sheet(workbook, declaration, reception, date_label):
     sheet.append(["项目", "数量", "说明"])
     items = [
         ("日吸粉量总计", declaration["fan_total"], "企微吸粉日报 _2 全量统计"),
-        ("日吸粉量-线上做工", declaration["fan_online"], "剔除 state 规则后的统计"),
+        ("日吸粉量-线上做工", declaration["fan_online"], "按手工口径剔除 state；保留 QYWX-YRYM-IMU-MG-qywx"),
         ("日绑定量总计", declaration["bind_total"], "企微通报数据清单 Sheet1 全量统计"),
-        ("日绑定量-线上做工", declaration["bind_online"], "剔除 qw_STATE/state 规则后的统计"),
+        ("日绑定量-线上做工", declaration["bind_online"], "按手工口径剔除 qw_STATE/state；保留 QYWX-YRYM-IMU-MG-qywx"),
         ("受理台链接发送总量", reception["sent_total"], "企微受理台订单清单 Sheet1"),
         ("受理台链接下单总量", reception["order_total"], "链接状态=已下单"),
         ("受理台员工自做工发送", reception["self_sent_total"], "类别不等于前置页"),
