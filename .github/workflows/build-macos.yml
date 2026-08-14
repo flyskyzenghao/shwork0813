@@ -1,0 +1,50 @@
+name: Build macOS App
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify Tkinter
+        run: python -c "import tkinter; print('Tkinter OK')"
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip pyinstaller openpyxl
+
+      - name: Build macOS app
+        run: |
+          python -m PyInstaller \
+            --noconfirm \
+            --clean \
+            --windowed \
+            --onedir \
+            --name "上海企微日报小工具" \
+            --distpath dist \
+            --workpath build/macos \
+            --specpath build/macos \
+            work/上海企微日报小工具.py
+
+      - name: Verify app bundle
+        run: test -d "dist/上海企微日报小工具.app"
+
+      - name: Create distributable zip
+        run: ditto -c -k --sequesterRsrc --keepParent "dist/上海企微日报小工具.app" "dist/上海企微日报小工具-macOS.zip"
+
+      - name: Upload macOS app
+        uses: actions/upload-artifact@v4
+        with:
+          name: 上海企微日报小工具-macOS
+          path: dist/上海企微日报小工具-macOS.zip
+          if-no-files-found: error
