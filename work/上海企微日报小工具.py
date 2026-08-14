@@ -22,12 +22,10 @@ from openpyxl.worksheet.cell_range import CellRange
 
 APP_NAME = "上海企微日报小工具"
 EXCLUDED_STATES = {
-    "", "null", "qjxt-yrym-special-qywx",
+    "", "null", "qjxt-yrym-special-qywx", "qywx-yrym-imu-mg-qywx",
     "twork_location_state",
 }
-# The supplied hand-calculated workbook keeps the five fan rows and two bind
-# rows whose state is QYWX-YRYM-IMU-MG-qywx.  Keep that state online here so the
-# generated totals reconcile with the user's reference workbook.
+# QYWX-YRYM-IMU-MG-qywx is explicitly excluded by the business rule.
 SPECIAL_RECIPIENTS = {"商圈": "商圈企微运营组", "集约": "私域运营组"}
 CATEGORY_SOURCES = {
     "新装类": "新装",
@@ -288,9 +286,9 @@ def add_audit_sheet(workbook, declaration, reception, date_label):
     sheet.append(["项目", "数量", "说明"])
     items = [
         ("日吸粉量总计", declaration["fan_total"], "企微吸粉日报 _2 全量统计"),
-        ("日吸粉量-线上做工", declaration["fan_online"], "按手工口径剔除 state；保留 QYWX-YRYM-IMU-MG-qywx"),
+        ("日吸粉量-线上做工", declaration["fan_online"], "按业务规则剔除 state（含 QYWX-YRYM-IMU-MG-qywx）"),
         ("日绑定量总计", declaration["bind_total"], "企微通报数据清单 Sheet1 全量统计"),
-        ("日绑定量-线上做工", declaration["bind_online"], "按手工口径剔除 qw_STATE/state；保留 QYWX-YRYM-IMU-MG-qywx"),
+        ("日绑定量-线上做工", declaration["bind_online"], "按业务规则剔除 qw_STATE/state（含 QYWX-YRYM-IMU-MG-qywx）"),
         ("受理台链接发送总量", reception["sent_total"], "企微受理台订单清单 Sheet1"),
         ("受理台链接下单总量", reception["order_total"], "链接状态=已下单"),
         ("受理台员工自做工发送", reception["self_sent_total"], "类别不等于前置页"),
