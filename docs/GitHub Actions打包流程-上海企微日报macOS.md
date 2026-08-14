@@ -55,7 +55,7 @@ git push
 1. 打开仓库的 **Actions**。
 2. 选择 **Build macOS App**。
 3. 等待任务显示绿色勾选。
-4. 打开该次运行记录，在底部 **Artifacts** 下载 `上海企微日报小工具-macOS`。
+4. 打开该次运行记录，在底部 **Artifacts** 下载 `shanghai-qywx-daily-tool-macOS`。
 
 也可以手动运行：
 
@@ -66,14 +66,14 @@ git push
 下载后解压，会得到：
 
 ```text
-上海企微日报小工具.app
+shanghai-qywx-daily-tool.app
 ```
 
 ## 四、macOS 首次打开
 
 未签名的 `.app` 可能被 Gatekeeper 拦截。推荐：
 
-1. 右键 `上海企微日报小工具.app`。
+1. 右键 `shanghai-qywx-daily-tool.app`。
 2. 点击 **打开**。
 3. 在确认弹窗中再次点击 **打开**。
 
@@ -82,8 +82,8 @@ git push
 命令行方式（仅针对你信任的构建产物）：
 
 ```bash
-xattr -dr com.apple.quarantine "上海企微日报小工具.app"
-open "上海企微日报小工具.app"
+xattr -dr com.apple.quarantine "shanghai-qywx-daily-tool.app"
+open "shanghai-qywx-daily-tool.app"
 ```
 
 ## 五、使用方式

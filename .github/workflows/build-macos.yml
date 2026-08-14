@@ -30,21 +30,21 @@ jobs:
             --clean \
             --windowed \
             --onedir \
-            --name "上海企微日报小工具" \
+            --name "shanghai-qywx-daily-tool" \
             --distpath dist \
             --workpath build/macos \
             --specpath build/macos \
             work/上海企微日报小工具.py
 
       - name: Verify app bundle
-        run: test -d "dist/上海企微日报小工具.app"
+        run: test -d "dist/shanghai-qywx-daily-tool.app"
 
       - name: Create distributable zip
-        run: ditto -c -k --sequesterRsrc --keepParent "dist/上海企微日报小工具.app" "dist/上海企微日报小工具-macOS.zip"
+        run: ditto -c -k --sequesterRsrc --keepParent "dist/shanghai-qywx-daily-tool.app" "dist/shanghai-qywx-daily-tool-macOS.zip"
 
       - name: Upload macOS app
         uses: actions/upload-artifact@v4
         with:
-          name: 上海企微日报小工具-macOS
-          path: dist/上海企微日报小工具-macOS.zip
+          name: shanghai-qywx-daily-tool-macOS
+          path: dist/shanghai-qywx-daily-tool-macOS.zip
           if-no-files-found: error

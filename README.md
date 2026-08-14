@@ -6,7 +6,7 @@
 
 仓库内的 `.github/workflows/build-macos.yml` 会在 GitHub Actions 的 macOS runner 上自动构建 `.app`，并上传 zip artifact。
 
-构建完成后进入仓库的 **Actions** → **Build macOS App** → 选择运行记录 → 下载 `上海企微日报小工具-macOS`。
+构建完成后进入仓库的 **Actions** → **Build macOS App** → 选择运行记录 → 下载 `shanghai-qywx-daily-tool-macOS`。
 
 ## 使用说明
 

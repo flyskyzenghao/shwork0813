@@ -22,14 +22,14 @@
 macOS 程序通过 GitHub Actions 生成。详细打包步骤见：
 “GitHub Actions打包流程-上海企微日报macOS.md”。
 
-生成并解压 Artifact 后：
+生成并解压 Artifact 后，会得到 `shanghai-qywx-daily-tool.app`：
 
-1. 将“上海企微日报小工具.app”拖到“应用程序”或其他本地文件夹。
+1. 将 `shanghai-qywx-daily-tool.app` 拖到“应用程序”或其他本地文件夹。
 2. 首次打开时，右键该 App，选择“打开”，再确认“打开”。
 3. 如果仍被 macOS 拦截，在终端执行：
 
-   xattr -dr com.apple.quarantine "上海企微日报小工具.app"
-   open "上海企微日报小工具.app"
+   xattr -dr com.apple.quarantine "shanghai-qywx-daily-tool.app"
+   open "shanghai-qywx-daily-tool.app"
 
 4. 按与 Windows 相同的顺序选择四份 Excel，点击“生成日报”。
 5. 输出文件会保存到日报模板所在文件夹。
