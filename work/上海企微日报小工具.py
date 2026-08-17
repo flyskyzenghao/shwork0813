@@ -348,6 +348,14 @@ def fill_reception_sheet(sheet, records):
             display = value_text(sheet.cell(3, col).value)
             if display in classifications:
                 sheet.cell(row, col).value = classifications[display][source_label] or None
+    # Some supplied templates contain broken #REF! formulas in the rate
+    # columns.  Repair only those broken cells and leave all other template
+    # formulas untouched.
+    for row in data_rows:
+        if "#REF!" in value_text(sheet.cell(row, 10).value):
+            sheet.cell(row, 10).value = f"=IFERROR(G{row}/D{row},0)"
+        if "#REF!" in value_text(sheet.cell(row, 11).value):
+            sheet.cell(row, 11).value = f"=IFERROR(H{row}/E{row},0)"
     return {"sent_total": sum(sent.values()), "order_total": sum(ordered.values()), "self_sent_total": sum(self_sent.values()), "self_order_total": sum(self_ordered.values())}
 
 
