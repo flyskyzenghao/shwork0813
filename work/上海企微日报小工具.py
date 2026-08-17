@@ -20,7 +20,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.cell_range import CellRange
 
 
-APP_NAME = "上海企微日报小工具"
+APP_NAME = "周日报智能体工具"
 EXCLUDED_STATES = {
     "", "null", "qjxt-yrym-special-qywx", "qywx-yrym-imu-mg-qywx",
     "twork_location_state",
@@ -34,7 +34,8 @@ CATEGORY_SOURCES = {
     "服务类": "0+服务",
 }
 # The exported reception sheet contains two forms of the service category:
-# numeric 0 and the text 服务. Both are shown under the report's 0+服务 column.
+# numeric 0 and the text 服务.  Both are shown under the report's 0+服务
+# column.  Keep the aliases here instead of relying on a single source value.
 CATEGORY_ALIASES = {
     "新装类": {"新装", "新装类"},
     "存量加约类": {"存量加约类"},
@@ -110,6 +111,26 @@ def count_by_region(sheet, region_names, state_field=None):
     return all_counts, total, online_counts, online_total
 
 
+def count_by_region_state_fragment(sheet, fragment, state_field=("state",)):
+    """Count rows by 区局 when state contains a business marker.
+
+    The weekly foundation report needs two slices of the raw fan data.  These
+    are intentionally counted directly from the state text and are not
+    passed through the online-work exclusion rule used by the daily report.
+    """
+    headers = header_map(sheet)
+    region_col = find_header(headers, "区局", "qw_ditem_name", "ditem_name")
+    state_col = find_header(headers, *state_field)
+    counts = Counter()
+    fragment = fragment.casefold()
+    for row in sheet.iter_rows(min_row=2, values_only=True):
+        state = value_text(row[state_col - 1]).casefold()
+        if fragment in state:
+            region = value_text(row[region_col - 1])
+            counts[region] += 1
+    return counts, sum(counts.values())
+
+
 def copy_column_style(sheet, source_col, target_col):
     sheet.column_dimensions[get_column_letter(target_col)].width = sheet.column_dimensions[get_column_letter(source_col)].width
     for row in range(1, sheet.max_row + 1):
@@ -152,8 +173,9 @@ def add_report_day(sheet, date_label):
     for offset in range(3):
         copy_column_style(sheet, source_start + offset, insert_at + offset)
     sheet.merge_cells(start_row=1, start_column=insert_at, end_row=1, end_column=insert_at + 2)
-    # Existing report headers are numeric values (e.g. 8011/8012). Keep the
-    # filename as 0812, but write the worksheet header in the same numeric form.
+    # Existing report headers are numeric values (e.g. 8011/8012).  Keep the
+    # filename as 0812, but write the worksheet header in the same numeric form
+    # so it compares cleanly with the manually maintained workbook.
     if str(date_label).isdigit() and len(str(date_label)) == 4:
         month, day = int(str(date_label)[:2]), int(str(date_label)[2:])
         sheet.cell(1, insert_at).value = int(f"{month}0{day}")
@@ -204,7 +226,8 @@ def fill_declaration_sheet(sheet, fan_counts, fan_total, fan_online, bind_counts
         if row not in {18, 19}:  # rows 18-19 have no daily target in the supplied template.
             if "日目标达成率" in headers:
                 sheet.cell(row, headers["日目标达成率"]).value = f"=IFERROR({get_column_letter(fan_col)}{row}/B{row},0)"
-        # “其他” is intentionally displayed as '-' in the supplied report.
+        # “其他” is intentionally displayed as '-' in the supplied report;
+        # it is a residual bucket, not a tracked organizational row.
         if row != 19 and "日吸粉量环比" in headers:
             sheet.cell(row, headers["日吸粉量环比"]).value = f"=IFERROR(({get_column_letter(fan_col)}{row}-{get_column_letter(prior_fan_col)}{row})/{get_column_letter(prior_fan_col)}{row},0)"
         if row != 19 and "三季度日均吸粉量" in headers:
@@ -214,6 +237,59 @@ def fill_declaration_sheet(sheet, fan_counts, fan_total, fan_online, bind_counts
         if row != 19 and "季度目标\n达成率" in headers:
             sheet.cell(row, headers["季度目标\n达成率"]).value = f"=IFERROR({get_column_letter(headers['三季度日均吸粉量'])}{row}/B{row},0)"
     return {"fan_col": fan_col, "bind_col": bind_col, "fan_total": fan_total, "bind_total": bind_total, "fan_online": fan_online, "bind_online": bind_online}
+
+
+def append_weekly_foundation_columns(sheet, fan_counts, fan_phone_counts, fan_sign_counts,
+                                     fan_total, fan_phone_total, fan_sign_total, fan_online):
+    """Append the three daily fan slices used by the future weekly report.
+
+    This group is deliberately appended after the existing daily summary
+    columns so the normal submission layout is untouched.  It is written as
+    numeric source data (including the total row) so a future weekly process
+    can consume the workbook without depending on Excel formula recalculation.
+    """
+    start_col = sheet.max_column + 1
+    source_start = max(3, last_daily_start(sheet) - 3)
+    for offset in range(3):
+        copy_column_style(sheet, source_start + offset, start_col + offset)
+    sheet.merge_cells(start_row=1, start_column=start_col, end_row=1, end_column=start_col + 2)
+    sheet.cell(1, start_col).value = "日吸粉量"
+    for offset, label in enumerate(("总计", "其中-营服电话确认", "其中-在线签约")):
+        cell = sheet.cell(2, start_col + offset)
+        cell.value = label
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+    rows = report_row_lookup(sheet)
+    standard_rows = [row for name, row in rows.items() if name not in {"其他", "合计", "其中-线上做工"}]
+    values = (fan_counts, fan_phone_counts, fan_sign_counts)
+    totals = (fan_total, fan_phone_total, fan_sign_total)
+    other_row = rows.get("其他")
+
+    for name, row in rows.items():
+        if row in standard_rows:
+            for offset, counter in enumerate(values):
+                sheet.cell(row, start_col + offset).value = counter.get(name, 0)
+    if other_row:
+        for offset, (counter, total) in enumerate(zip(values, totals)):
+            remainder = total - sum(counter.get(name, 0) for name, row in rows.items() if row in standard_rows)
+            sheet.cell(other_row, start_col + offset).value = max(0, remainder)
+    total_row = rows.get("合计")
+    if total_row:
+        for offset, total in enumerate(totals):
+            sheet.cell(total_row, start_col + offset).value = total
+    online_row = rows.get("其中-线上做工")
+    if online_row:
+        sheet.cell(online_row, start_col).value = fan_online
+        sheet.cell(online_row, start_col + 1).value = None
+        sheet.cell(online_row, start_col + 2).value = None
+
+    return {
+        "start_col": start_col,
+        "fan_total": fan_total,
+        "fan_phone_total": fan_phone_total,
+        "fan_sign_total": fan_sign_total,
+        "fan_online": fan_online,
+    }
 
 
 def read_reception_rows(sheet):
@@ -237,8 +313,9 @@ def recipient_key(record):
 
 
 def fill_reception_sheet(sheet, records):
-    # Rows 18 and 23 are the template's 小计/合计 rows. Their formulas must
-    # remain intact; only populate the ordinary region rows and attribute rows.
+    # Rows 18 and 23 are the template's 小计/合计 rows.  Their formulas must
+    # remain intact; only populate the ordinary region rows and the four
+    # attribute rows.
     data_rows = list(range(4, 18)) + list(range(19, 23))
     rows = {value_text(sheet.cell(row, 2).value): row for row in data_rows if value_text(sheet.cell(row, 2).value)}
     sent, ordered, self_sent, self_ordered = Counter(), Counter(), Counter(), Counter()
@@ -260,8 +337,9 @@ def fill_reception_sheet(sheet, records):
                 classifications[display][key] += 1
     for label, row in rows.items():
         source_label = SPECIAL_RECIPIENTS.get(label, label)
-        # Keep the report's convention: ordinary-region employee-work cells
-        # show zero, while zero order/special-row values stay blank.
+        # The hand-maintained report keeps zeroes in the ordinary-region
+        # employee-work columns, while zero order totals and zero special-row
+        # employee-work cells are left blank.
         sheet.cell(row, 3).value = sent[source_label] or None
         sheet.cell(row, 4).value = self_sent[source_label] if row < 18 else (self_sent[source_label] or None)
         sheet.cell(row, 6).value = ordered[source_label] or None
@@ -273,7 +351,7 @@ def fill_reception_sheet(sheet, records):
     return {"sent_total": sum(sent.values()), "order_total": sum(ordered.values()), "self_sent_total": sum(self_sent.values()), "self_order_total": sum(self_ordered.values())}
 
 
-def add_audit_sheet(workbook, declaration, reception, date_label):
+def add_audit_sheet(workbook, declaration, reception, date_label, weekly_foundation=None):
     if "处理明细" in workbook.sheetnames:
         del workbook["处理明细"]
     sheet = workbook.create_sheet("处理明细")
@@ -296,6 +374,9 @@ def add_audit_sheet(workbook, declaration, reception, date_label):
     ]
     for item in items:
         sheet.append(item)
+    if weekly_foundation:
+        sheet.append(("周报基础数据-营服电话确认", weekly_foundation["fan_phone_total"], "吸粉日报 state 包含 ymt_yfdhqr，按区局计数"))
+        sheet.append(("周报基础数据-在线签约", weekly_foundation["fan_sign_total"], "吸粉日报 state 包含 ymt_xsqy，按区局计数"))
     for column, width in {"A": 28, "B": 18, "C": 42}.items():
         sheet.column_dimensions[column].width = width
     for cell in sheet[3]:
@@ -312,40 +393,78 @@ def extract_date_label(path: str) -> str:
 
 
 def process_files(report_path, fan_path, bind_path, reception_path, output_dir):
-    report = openpyxl.load_workbook(report_path)
     fan_book = openpyxl.load_workbook(fan_path, read_only=True, data_only=True)
     bind_book = openpyxl.load_workbook(bind_path, read_only=True, data_only=True)
     reception_book = openpyxl.load_workbook(reception_path, read_only=True, data_only=True)
-    declaration_sheet = find_sheet(report, "申报结果")
-    reception_sheet = find_sheet(report, "受理台发送情况")
     fan_sheet = find_sheet(fan_book, "_2")
     bind_sheet = find_sheet(bind_book, "Sheet1")
     reception_data_sheet = find_sheet(reception_book, "Sheet1")
     fan_counts, fan_total, _, fan_online = count_by_region(fan_sheet, None, ("state",))
+    fan_phone_counts, fan_phone_total = count_by_region_state_fragment(fan_sheet, "ymt_yfdhqr", ("state",))
+    fan_sign_counts, fan_sign_total = count_by_region_state_fragment(fan_sheet, "ymt_xsqy", ("state",))
     bind_counts, bind_total, _, bind_online = count_by_region(bind_sheet, None, ("qw_state", "state"))
     date_label = extract_date_label(report_path)
-    declaration = fill_declaration_sheet(declaration_sheet, fan_counts, fan_total, fan_online, bind_counts, bind_total, bind_online, date_label)
-    reception = fill_reception_sheet(reception_sheet, read_reception_rows(reception_data_sheet))
-    add_audit_sheet(report, declaration, reception, date_label)
-    report.calculation.fullCalcOnLoad = True
-    report.calculation.forceFullCalc = True
-    output = Path(output_dir) / f"上海企微日报_{date_label}_已处理.xlsx"
-    report.save(output)
-    return output
+    reception_records = read_reception_rows(reception_data_sheet)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    normal_output = output_dir / f"上海企微日报_{date_label}_已处理.xlsx"
+    weekly_output = output_dir / f"上海企微日报_{date_label}_周报基础数据.xlsx"
+
+    def build(output, weekly_foundation=False):
+        report = openpyxl.load_workbook(report_path)
+        declaration_sheet = find_sheet(report, "申报结果")
+        reception_sheet = find_sheet(report, "受理台发送情况")
+        declaration = fill_declaration_sheet(
+            declaration_sheet, fan_counts, fan_total, fan_online,
+            bind_counts, bind_total, bind_online, date_label,
+        )
+        foundation = None
+        if weekly_foundation:
+            foundation = append_weekly_foundation_columns(
+                declaration_sheet, fan_counts, fan_phone_counts, fan_sign_counts,
+                fan_total, fan_phone_total, fan_sign_total, fan_online,
+            )
+        reception = fill_reception_sheet(reception_sheet, reception_records)
+        add_audit_sheet(report, declaration, reception, date_label, foundation)
+        report.calculation.fullCalcOnLoad = True
+        report.calculation.forceFullCalc = True
+        report.save(output)
+        return output
+
+    build(normal_output, weekly_foundation=False)
+    build(weekly_output, weekly_foundation=True)
+    fan_book.close()
+    bind_book.close()
+    reception_book.close()
+    return {
+        "normal": normal_output,
+        "weekly_foundation": weekly_output,
+        "metrics": {
+            "fan_total": fan_total,
+            "fan_online": fan_online,
+            "fan_phone_total": fan_phone_total,
+            "fan_sign_total": fan_sign_total,
+            "bind_total": bind_total,
+            "bind_online": bind_online,
+        },
+    }
 
 
 class DailyReportApp:
     def __init__(self, root):
         self.root = root
         root.title(APP_NAME)
-        root.geometry("920x650")
-        root.minsize(860, 600)
+        root.geometry("1040x760")
+        root.minsize(920, 680)
         root.configure(bg="#F3F6FA")
         self.paths = {key: StringVar() for key in ("report", "fan", "bind", "reception")}
+        self.weekly_paths = {key: StringVar() for key in ("template", "daily_base", "other")}
         self.status = StringVar(value="还需选择 4 份文件")
         self.path_labels = {}
         self.state_labels = {}
         self.file_rows = {}
+        self.weekly_path_labels = {}
+        self.weekly_state_labels = {}
         self._build()
 
     def _build(self):
@@ -367,25 +486,38 @@ class DailyReportApp:
         style.map("Choose.TButton", foreground=[("active", "#0F3D68")], background=[("active", "#E6F0F8")])
         style.configure("Primary.TButton", font=("Microsoft YaHei UI", 11, "bold"), foreground="#FFFFFF", background="#0F5E9C", padding=(20, 11))
         style.map("Primary.TButton", background=[("active", "#0A4A7C"), ("disabled", "#A5B5C4")], foreground=[("disabled", "#F5F7FA")])
+        style.configure("Workspace.TNotebook", background="#F3F6FA", borderwidth=0, tabmargins=(0, 0, 0, 0))
+        style.configure("Workspace.TNotebook.Tab", background="#E5EDF4", foreground="#526B80", padding=(24, 10), font=("Microsoft YaHei UI", 10, "bold"))
+        style.map("Workspace.TNotebook.Tab", background=[("selected", "#FFFFFF"), ("active", "#EEF5FA")], foreground=[("selected", "#0F5E9C")])
 
         app = ttk.Frame(self.root, style="App.TFrame", padding=(34, 28))
         app.pack(fill="both", expand=True)
         header = ttk.Frame(app, style="Header.TFrame", padding=(28, 23))
         header.pack(fill="x")
         ttk.Label(header, text=APP_NAME, style="Title.TLabel").pack(anchor="w")
-        ttk.Label(header, text="本地日报处理 | 文件不上传 | 原始数据不会被修改 | 输出至模板文件夹", style="HeaderSub.TLabel").pack(anchor="w", pady=(7, 0))
+        ttk.Label(header, text="日报报送 + 周报基础数据 | 本地处理 | 文件不上传 | 原始数据不会被修改", style="HeaderSub.TLabel").pack(anchor="w", pady=(7, 0))
 
-        shell = ttk.Frame(app, padding=(28, 24), style="Surface.TFrame")
-        shell.pack(fill="both", expand=True, pady=(18, 0))
+        notebook = ttk.Notebook(app, style="Workspace.TNotebook")
+        notebook.pack(fill="both", expand=True, pady=(16, 0))
+        daily_tab = ttk.Frame(notebook, style="App.TFrame")
+        weekly_tab = ttk.Frame(notebook, style="App.TFrame")
+        notebook.add(daily_tab, text="日报处理")
+        notebook.add(weekly_tab, text="周报工作台")
+        self._build_daily_tab(daily_tab)
+        self._build_weekly_tab(weekly_tab)
+
+    def _build_daily_tab(self, parent):
+        shell = ttk.Frame(parent, padding=(28, 24), style="Surface.TFrame")
+        shell.pack(fill="both", expand=True)
         ttk.Label(shell, text="选择今日数据文件", style="Section.TLabel").pack(anchor="w")
-        ttk.Label(shell, text="请按顺序选择四份 Excel 文件。程序会自动识别日期并输出处理完成的日报。", style="Body.TLabel").pack(anchor="w", pady=(5, 17))
+        ttk.Label(shell, text="选择四份 Excel 后，工具会同时输出正常报送日报和周报基础数据日报。", style="Body.TLabel").pack(anchor="w", pady=(5, 17))
         form = ttk.Frame(shell, style="Surface.TFrame")
         form.pack(fill="x")
         labels = [
             ("report", "企微日报模板", "作为输出基础，保留原日报格式与历史数据"),
-            ("fan", "企微吸粉日报", "用于统计日吸粉量和线上做工数据"),
-            ("bind", "企微通报数据清单", "用于统计日绑定量和线上做工数据"),
-            ("reception", "企微受理台订单清单", "用于更新发送、下单与订单分类数据"),
+            ("fan", "企微吸粉日报", "统计日吸粉、线上做工及周报新增指标"),
+            ("bind", "企微通报数据清单", "统计日绑定量和线上做工数据"),
+            ("reception", "企微受理台订单清单", "更新发送、下单与订单分类数据"),
         ]
         for index, (key, label, description) in enumerate(labels):
             row = ttk.Frame(form, style="Surface.TFrame", padding=(0, 8))
@@ -413,8 +545,52 @@ class DailyReportApp:
         left.pack(side="left", fill="x", expand=True)
         ttk.Label(left, text="准备就绪后开始生成", style="FileTitle.TLabel").pack(anchor="w")
         ttk.Label(left, textvariable=self.status, style="FileMeta.TLabel").pack(anchor="w", pady=(4, 0))
-        self.run_button = ttk.Button(actions, text="生成日报", style="Primary.TButton", command=self.start)
+        self.run_button = ttk.Button(actions, text="生成两份日报", style="Primary.TButton", command=self.start)
         self.run_button.pack(side="right")
+
+    def _build_weekly_tab(self, parent):
+        shell = ttk.Frame(parent, padding=(28, 24), style="Surface.TFrame")
+        shell.pack(fill="both", expand=True)
+        title_row = ttk.Frame(shell, style="Surface.TFrame")
+        title_row.pack(fill="x")
+        ttk.Label(title_row, text="周报工作台", style="Section.TLabel").pack(side="left")
+        ttk.Label(title_row, text="规划中", style="Ready.TLabel").pack(side="right")
+        ttk.Label(shell, text="周报口径正在梳理中，先完成页面入口和日报基础数据接入。", style="Body.TLabel").pack(anchor="w", pady=(5, 14))
+
+        info = ttk.Frame(shell, style="Header.TFrame", padding=(20, 16))
+        info.pack(fill="x", pady=(0, 18))
+        ttk.Label(info, text="当前日报页会额外生成一份“周报基础数据日报”", style="Title.TLabel", font=("Microsoft YaHei UI", 13, "bold")).pack(anchor="w")
+        ttk.Label(info, text="该文件在申报结果表最后增加：日吸粉量总计、其中-营服电话确认、其中-在线签约。", style="HeaderSub.TLabel").pack(anchor="w", pady=(6, 0))
+
+        form = ttk.Frame(shell, style="Surface.TFrame")
+        form.pack(fill="x")
+        labels = [
+            ("template", "周报模板", "选择客户提供的周报模板（当前仅用于页面预留）"),
+            ("daily_base", "日报基础数据", "可选择日报页生成的“周报基础数据”文件"),
+            ("other", "其他周报数据", "后续接入通报、SOP、回复率等周报数据"),
+        ]
+        for index, (key, label, description) in enumerate(labels):
+            row = ttk.Frame(form, style="Surface.TFrame", padding=(0, 8))
+            row.grid(row=index, column=0, sticky="ew")
+            ttk.Label(row, text=f"{index + 1:02d}", width=4, anchor="center", style="FileTitle.TLabel").grid(row=0, column=0, rowspan=2, padx=(0, 12), sticky="ns")
+            ttk.Label(row, text=label, style="FileTitle.TLabel").grid(row=0, column=1, sticky="w")
+            ttk.Label(row, text=description, style="FileMeta.TLabel").grid(row=1, column=1, sticky="w", pady=(3, 0))
+            path_label = ttk.Label(row, text="未选择文件", style="FileMeta.TLabel", anchor="e", width=42)
+            path_label.grid(row=0, column=2, rowspan=2, sticky="ew", padx=(18, 10))
+            self.weekly_path_labels[key] = path_label
+            state_label = ttk.Label(row, text="预留", style="Pending.TLabel", width=7, anchor="center")
+            state_label.grid(row=0, column=3, rowspan=2, padx=(0, 10))
+            self.weekly_state_labels[key] = state_label
+            ttk.Button(row, text="选择", style="Choose.TButton", command=lambda k=key: self.choose_weekly(k)).grid(row=0, column=4, rowspan=2, sticky="e")
+            row.columnconfigure(2, weight=1)
+        form.columnconfigure(0, weight=1)
+
+        ttk.Separator(shell).pack(fill="x", pady=(17, 16))
+        footer = ttk.Frame(shell, style="Surface.TFrame")
+        footer.pack(fill="x")
+        ttk.Label(footer, text="周报生成按钮将在取数规则确认后启用。", style="FileMeta.TLabel").pack(side="left", anchor="w")
+        self.weekly_run_button = ttk.Button(footer, text="生成周报（规则梳理中）", style="Primary.TButton", state="disabled")
+        self.weekly_run_button.pack(side="right")
 
     def choose(self, key):
         selected = filedialog.askopenfilename(title="选择 Excel 文件", filetypes=[("Excel 文件", "*.xlsx")])
@@ -423,6 +599,13 @@ class DailyReportApp:
             self.path_labels[key].configure(text=Path(selected).name, style="FileMeta.TLabel")
             self.state_labels[key].configure(text="已就绪", style="Ready.TLabel")
             self._refresh_status()
+
+    def choose_weekly(self, key):
+        selected = filedialog.askopenfilename(title="选择周报相关文件", filetypes=[("Excel 文件", "*.xlsx")])
+        if selected:
+            self.weekly_paths[key].set(selected)
+            self.weekly_path_labels[key].configure(text=Path(selected).name, style="FileMeta.TLabel")
+            self.weekly_state_labels[key].configure(text="已选择", style="Ready.TLabel")
 
     def _refresh_status(self):
         selected = sum(bool(var.get()) for var in self.paths.values())
@@ -443,17 +626,19 @@ class DailyReportApp:
 
     def _run(self, paths):
         try:
-            output = process_files(paths["report"], paths["fan"], paths["bind"], paths["reception"], str(Path(paths["report"]).parent))
-            self.root.after(0, lambda: self.done(output))
+            outputs = process_files(paths["report"], paths["fan"], paths["bind"], paths["reception"], str(Path(paths["report"]).parent))
+            self.root.after(0, lambda: self.done(outputs))
         except Exception as exc:
             detail = f"{exc}\n\n{traceback.format_exc()}"
             self.root.after(0, lambda: self.failed(detail))
 
-    def done(self, output):
+    def done(self, outputs):
         self.run_button.configure(state="normal")
-        self.status.set("日报已生成，已打开输出文件夹")
-        messagebox.showinfo(APP_NAME, f"处理完成\n\n日报已生成：\n{output}")
-        open_output_folder(Path(output).parent)
+        self.status.set("两份日报已生成，已打开输出文件夹")
+        normal = outputs["normal"]
+        weekly = outputs["weekly_foundation"]
+        messagebox.showinfo(APP_NAME, f"处理完成\n\n正常报送日报：\n{normal}\n\n周报基础数据日报：\n{weekly}")
+        open_output_folder(Path(normal).parent)
 
     def failed(self, detail):
         self.run_button.configure(state="normal")

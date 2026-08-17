@@ -30,21 +30,21 @@ jobs:
             --clean \
             --windowed \
             --onedir \
-            --name "shanghai-qywx-daily-tool" \
+            --name "shanghai-qywx-weekly-daily-agent" \
             --distpath dist \
             --workpath build/macos \
             --specpath build/macos \
             work/上海企微日报小工具.py
 
       - name: Verify app bundle
-        run: test -d "dist/shanghai-qywx-daily-tool.app"
+        run: test -d "dist/shanghai-qywx-weekly-daily-agent.app"
 
       - name: Create distributable zip
-        run: ditto -c -k --sequesterRsrc --keepParent "dist/shanghai-qywx-daily-tool.app" "dist/shanghai-qywx-daily-tool-macOS.zip"
+        run: ditto -c -k --sequesterRsrc --keepParent "dist/shanghai-qywx-weekly-daily-agent.app" "dist/shanghai-qywx-weekly-daily-agent-macOS.zip"
 
       - name: Upload macOS app
         uses: actions/upload-artifact@v4
         with:
-          name: shanghai-qywx-daily-tool-macOS
-          path: dist/shanghai-qywx-daily-tool-macOS.zip
+          name: shanghai-qywx-weekly-daily-agent-macOS
+          path: dist/shanghai-qywx-weekly-daily-agent-macOS.zip
           if-no-files-found: error
