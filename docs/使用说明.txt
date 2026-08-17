@@ -23,7 +23,7 @@
 macOS 程序通过 GitHub Actions 生成。详细打包步骤见：
 “GitHub Actions打包流程-上海企微日报macOS.md”。
 
-生成并解压 Artifact 后，会得到 `shanghai-qywx-weekly-daily-agent.app`：
+下载并解压 Artifact 后，如果看到同名的 `shanghai-qywx-weekly-daily-agent-macOS.zip`，请再解压一次，会得到 `shanghai-qywx-weekly-daily-agent.app`：
 
 1. 将 `shanghai-qywx-weekly-daily-agent.app` 拖到“应用程序”或其他本地文件夹。
 2. 首次打开时，右键该 App，选择“打开”，再确认“打开”。
