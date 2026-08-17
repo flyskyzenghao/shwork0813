@@ -466,7 +466,12 @@ class DailyReportApp:
         root.minsize(920, 680)
         root.configure(bg="#F3F6FA")
         self.paths = {key: StringVar() for key in ("report", "fan", "bind", "reception")}
-        self.weekly_paths = {key: StringVar() for key in ("template", "daily_base", "other")}
+        # 周报模板是单文件；日报基础数据和其他周报数据允许一次选择多个文件。
+        self.weekly_paths = {
+            "template": StringVar(),
+            "daily_base": [],
+            "other": [],
+        }
         self.status = StringVar(value="还需选择 4 份文件")
         self.path_labels = {}
         self.state_labels = {}
@@ -573,9 +578,9 @@ class DailyReportApp:
         form = ttk.Frame(shell, style="Surface.TFrame")
         form.pack(fill="x")
         labels = [
-            ("template", "周报模板", "选择客户提供的周报模板（当前仅用于页面预留）"),
-            ("daily_base", "日报基础数据", "可选择日报页生成的“周报基础数据”文件"),
-            ("other", "其他周报数据", "后续接入通报、SOP、回复率等周报数据"),
+            ("template", "周报模板", "选择客户提供的周报模板（当前仅用于页面预留，单文件）"),
+            ("daily_base", "日报基础数据", "支持一次选择多个日报页生成的“周报基础数据”文件"),
+            ("other", "其他周报数据", "支持一次选择多个通报、SOP、回复率等周报数据文件"),
         ]
         for index, (key, label, description) in enumerate(labels):
             row = ttk.Frame(form, style="Surface.TFrame", padding=(0, 8))
@@ -583,7 +588,15 @@ class DailyReportApp:
             ttk.Label(row, text=f"{index + 1:02d}", width=4, anchor="center", style="FileTitle.TLabel").grid(row=0, column=0, rowspan=2, padx=(0, 12), sticky="ns")
             ttk.Label(row, text=label, style="FileTitle.TLabel").grid(row=0, column=1, sticky="w")
             ttk.Label(row, text=description, style="FileMeta.TLabel").grid(row=1, column=1, sticky="w", pady=(3, 0))
-            path_label = ttk.Label(row, text="未选择文件", style="FileMeta.TLabel", anchor="e", width=42)
+            path_label = ttk.Label(
+                row,
+                text="未选择文件",
+                style="FileMeta.TLabel",
+                anchor="e",
+                justify="right",
+                wraplength=460,
+                width=42,
+            )
             path_label.grid(row=0, column=2, rowspan=2, sticky="ew", padx=(18, 10))
             self.weekly_path_labels[key] = path_label
             state_label = ttk.Label(row, text="预留", style="Pending.TLabel", width=7, anchor="center")
@@ -609,11 +622,45 @@ class DailyReportApp:
             self._refresh_status()
 
     def choose_weekly(self, key):
-        selected = filedialog.askopenfilename(title="选择周报相关文件", filetypes=[("Excel 文件", "*.xlsx")])
-        if selected:
+        filetypes = [("Excel 文件", "*.xlsx")]
+        if key == "template":
+            selected = filedialog.askopenfilename(title="选择周报模板", filetypes=filetypes)
+            if not selected:
+                return
             self.weekly_paths[key].set(selected)
-            self.weekly_path_labels[key].configure(text=Path(selected).name, style="FileMeta.TLabel")
-            self.weekly_state_labels[key].configure(text="已选择", style="Ready.TLabel")
+            paths = [selected]
+        else:
+            selected = filedialog.askopenfilenames(
+                title="选择周报相关文件（可多选）",
+                filetypes=filetypes,
+            )
+            if not selected:
+                return
+            paths = list(selected)
+            self.weekly_paths[key] = paths
+
+        self.weekly_path_labels[key].configure(
+            text=self._format_weekly_selection(paths),
+            style="FileMeta.TLabel",
+        )
+        self.weekly_state_labels[key].configure(
+            text=f"已选 {len(paths)} 个" if len(paths) > 1 else "已选择",
+            style="Ready.TLabel",
+        )
+
+    @staticmethod
+    def _format_weekly_selection(paths):
+        """将单选/多选结果转换为适合周报页展示的文件名摘要。"""
+        names = [Path(path).name for path in paths]
+        if not names:
+            return "未选择文件"
+        if len(names) == 1:
+            return names[0]
+        visible = names[:4]
+        lines = [f"已选择 {len(names)} 个文件"] + visible
+        if len(names) > len(visible):
+            lines.append(f"…等 {len(names) - len(visible)} 个文件")
+        return "\n".join(lines)
 
     def _refresh_status(self):
         selected = sum(bool(var.get()) for var in self.paths.values())
